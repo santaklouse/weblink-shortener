@@ -76,6 +76,25 @@ docker run --rm \
 echo "Validating the production Compose configuration..."
 docker compose --profile telegram config --quiet
 
+nginx_binding=$(sed -n 's/^NGINX_PORT=//p' .env | tail -n 1)
+nginx_port=${nginx_binding##*:}
+case "$nginx_port" in
+    ''|*[!0-9]*)
+        echo "NGINX_PORT must end with a numeric TCP port." >&2
+        exit 1
+        ;;
+esac
+
+current_nginx_id=$(docker compose ps --quiet nginx 2>/dev/null || true)
+for container_id in $(docker ps --quiet --filter "publish=$nginx_port"); do
+    if [ "$container_id" != "$current_nginx_id" ]; then
+        container_name=$(docker inspect --format '{{.Name}}' "$container_id" | sed 's#^/##')
+        echo "NGINX_PORT $nginx_port is already used by container $container_name." >&2
+        echo "Choose a free local port in .env before deployment." >&2
+        exit 1
+    fi
+done
+
 echo "Refreshing base images..."
 docker compose --profile telegram pull --ignore-buildable
 docker compose --profile telegram build --pull

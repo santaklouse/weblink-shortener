@@ -369,7 +369,7 @@ Set either `POCKETBASE_TOKEN` or both `POCKETBASE_SUPERUSER_EMAIL` and `POCKETBA
 - `TRUST_PROXY=true`: trust the client IP forwarded by Nginx.
 - `APP_DOMAIN=localhost`: public application hostname routed to Node.js.
 - `ADMIN_DASHBOARD_DOMAIN=pb.localhost`: isolated PocketBase Dashboard hostname.
-- `NGINX_PORT=80`: published Nginx port.
+- `NGINX_PORT=127.0.0.1:18080`: local Nginx binding used for direct origin checks; Cloudflare reaches `nginx:80` through the private Compose network.
 - `ANALYTICS_MAX_EVENTS=5000`: maximum events loaded for one detailed report.
 - `ANALYTICS_RECENT_EVENTS=50`: number of recent clicks returned by the API.
 - `GEOIP_DB_PATH=/geoip/GeoLite2-Country.mmdb`: local MaxMind database path.
