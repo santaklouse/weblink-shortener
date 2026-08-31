@@ -64,18 +64,14 @@ git merge --ff-only origin/main
 target_commit=$(git rev-parse HEAD)
 
 echo "Running application checks for ${target_commit}..."
-if command -v npm >/dev/null 2>&1; then
-    npm ci
-    npm run check
-else
-    docker run --rm \
-        --user "$(id -u):$(id -g)" \
-        --env npm_config_cache=/tmp/npm-cache \
-        --volume "$project_directory:/workspace" \
-        --workdir /workspace \
-        node:22-alpine \
-        sh -ec 'npm ci && npm run check'
-fi
+docker run --rm \
+    --env npm_config_cache=/tmp/npm-cache \
+    --env npm_config_userconfig=/dev/null \
+    --volume "$project_directory:/workspace:ro" \
+    --volume /workspace/node_modules \
+    --workdir /workspace \
+    node:22-alpine \
+    sh -ec 'npm ci --ignore-scripts && npm run check'
 
 echo "Validating the production Compose configuration..."
 docker compose --profile telegram config --quiet

@@ -138,7 +138,7 @@ Set `NODE_ENV=production` in `.env`, keep the production checkout on `main` with
 npm run deploy:production
 ```
 
-The deployment script refuses to run from another branch or a dirty working tree, fast-forwards from `origin/main`, installs the locked Node.js dependencies, runs all checks, validates Compose, rebuilds the images, starts the complete Telegram-enabled stack, waits for container health checks, and verifies the Node.js health endpoint. PocketBase data remains in the named `pocketbase_data` volume. If deployment fails, the script prints the previous commit and diagnostic commands without deleting data or automatically rewriting Git history.
+The deployment script refuses to run from another branch or a dirty working tree, fast-forwards from `origin/main`, installs the locked Node.js dependencies and runs all checks in an isolated Node 22 container, validates Compose, rebuilds the images, starts the complete Telegram-enabled stack, waits for container health checks, and verifies the Node.js health endpoint. PocketBase data remains in the named `pocketbase_data` volume. If deployment fails, the script prints the previous commit and diagnostic commands without deleting data or automatically rewriting Git history.
 
 With the local defaults:
 
