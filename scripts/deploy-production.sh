@@ -86,9 +86,13 @@ case "$nginx_port" in
 esac
 
 current_nginx_id=$(docker compose ps --quiet nginx 2>/dev/null || true)
+current_nginx_name=""
+if [ -n "$current_nginx_id" ]; then
+    current_nginx_name=$(docker inspect --format '{{.Name}}' "$current_nginx_id" | sed 's#^/##')
+fi
 for container_id in $(docker ps --quiet --filter "publish=$nginx_port"); do
-    if [ "$container_id" != "$current_nginx_id" ]; then
-        container_name=$(docker inspect --format '{{.Name}}' "$container_id" | sed 's#^/##')
+    container_name=$(docker inspect --format '{{.Name}}' "$container_id" | sed 's#^/##')
+    if [ "$container_name" != "$current_nginx_name" ]; then
         echo "NGINX_PORT $nginx_port is already used by container $container_name." >&2
         echo "Choose a free local port in .env before deployment." >&2
         exit 1
