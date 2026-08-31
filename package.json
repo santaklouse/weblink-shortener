@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "node --watch src/server.js",
+    "deploy:production": "sh scripts/deploy-production.sh",
     "start": "node src/server.js",
     "setup:db": "node scripts/setup-pocketbase.js",
     "test": "node --test",

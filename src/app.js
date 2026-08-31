@@ -40,10 +40,12 @@ import {
 } from "./pocketbase.js";
 import {
   buildTelegramDeepLink,
+  createTelegramSessionToken,
   generateTelegramLinkToken,
   hashTelegramLinkToken,
   matchesInternalSecret,
   normalizeTelegramIdentity,
+  verifyTelegramSessionToken,
 } from "./telegram.js";
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -195,6 +197,7 @@ export function createApp({
           styleSrc: ["'self'"],
           imgSrc: ["'self'", "data:"],
           connectSrc: ["'self'"],
+          frameSrc: ["'self'", "https://oauth.telegram.org", "https://t.me"],
         },
       },
     }),
@@ -288,6 +291,24 @@ export function createApp({
     }
 
     try {
+      if (token.startsWith("tgs1.")) {
+        const session = verifyTelegramSessionToken(token, config.telegramInternalSecret);
+        const binding = await findTelegramBindingByUser(session.telegramUserId);
+        if (!binding || binding.owner !== session.ownerId) {
+          throw new Error("Telegram account is no longer connected");
+        }
+        const user = await client.collection(USERS_COLLECTION).getOne(session.ownerId);
+        if (!user.verified) throw new Error("Account is not verified");
+        request.user = user;
+        setSession(response, config, createTelegramSessionToken(
+          user.id,
+          session.telegramUserId,
+          config.telegramInternalSecret,
+          { maxAgeMs: config.sessionMaxAgeMs },
+        ));
+        return next();
+      }
+
       const userClient = userClientFactory(token);
       const auth = await userClient.collection(USERS_COLLECTION).authRefresh();
       if (!auth.record.verified) {
@@ -403,10 +424,18 @@ export function createApp({
     return methods.oauth2?.providers?.find((provider) => provider.name === "google") || null;
   };
 
-  app.get("/api/auth/providers", apiLimiter, async (_request, response, next) => {
+  app.get("/api/auth/providers", apiLimiter, async (request, response, next) => {
     try {
       const google = await getGoogleProvider();
-      response.json({ google: Boolean(google), telegram: telegramEnabled });
+      const telegramAuthUrl = telegramEnabled
+        ? `${getPublicBaseUrl(request, config.publicBaseUrl)}/api/auth/telegram/callback`
+        : null;
+      response.json({
+        google: Boolean(google),
+        telegram: telegramEnabled,
+        telegramBotUsername: telegramEnabled ? config.telegramBotUsername : null,
+        telegramAuthUrl,
+      });
     } catch (error) {
       next(error);
     }
@@ -467,6 +496,47 @@ export function createApp({
     } catch (error) {
       logger.warn("Google authentication failed", error?.message || error);
       return returnToHome("google-failed");
+    }
+  });
+
+  app.get("/api/auth/telegram/callback", apiLimiter, async (request, response) => {
+    const returnToHome = (status) => response.redirect(303, `/?auth=${status}`);
+    if (!telegramEnabled) return returnToHome("telegram-unavailable");
+
+    try {
+      const loginData = {};
+      for (const [key, value] of Object.entries(request.query)) {
+        if (typeof value !== "string") throw new Error("Telegram login data is invalid");
+        loginData[key] = value;
+      }
+      const validationResponse = await fetch(`${config.telegramValidatorUrl}/validate-login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Telegram-Bot-Secret": config.telegramInternalSecret,
+        },
+        body: JSON.stringify(loginData),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const result = await validationResponse.json().catch(() => null);
+      if (!validationResponse.ok) throw new Error(result?.error || "Telegram login failed");
+
+      const identity = normalizeTelegramIdentity(result?.identity);
+      const binding = await findTelegramBindingByUser(identity.userId);
+      if (!binding) return returnToHome("telegram-not-connected");
+      const user = await client.collection(USERS_COLLECTION).getOne(binding.owner);
+      if (!user.verified) throw new Error("The connected account is not verified");
+      const sessionToken = createTelegramSessionToken(
+        user.id,
+        identity.userId,
+        config.telegramInternalSecret,
+        { maxAgeMs: config.sessionMaxAgeMs },
+      );
+      setSession(response, config, sessionToken);
+      return returnToHome("telegram-success");
+    } catch (error) {
+      logger.warn("Telegram authentication failed", error?.message || error);
+      return returnToHome("telegram-failed");
     }
   });
 

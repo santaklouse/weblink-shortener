@@ -25,6 +25,7 @@ const schema = z.object({
   TELEGRAM_VALIDATOR_HOST: z.string().trim().min(1).default("0.0.0.0"),
   TELEGRAM_VALIDATOR_PORT: z.coerce.number().int().min(1).max(65_535).default(3001),
   TELEGRAM_WEBAPP_AUTH_MAX_AGE_SECONDS: z.coerce.number().int().min(300).max(604_800).default(86_400),
+  TELEGRAM_LOGIN_AUTH_MAX_AGE_SECONDS: z.coerce.number().int().min(60).max(3_600).default(300),
 });
 
 export function loadTelegramBotConfig(environment = process.env) {
@@ -55,5 +56,6 @@ export function loadTelegramBotConfig(environment = process.env) {
     validatorHost: result.data.TELEGRAM_VALIDATOR_HOST,
     validatorPort: result.data.TELEGRAM_VALIDATOR_PORT,
     webAppAuthMaxAgeSeconds: result.data.TELEGRAM_WEBAPP_AUTH_MAX_AGE_SECONDS,
+    loginAuthMaxAgeSeconds: result.data.TELEGRAM_LOGIN_AUTH_MAX_AGE_SECONDS,
   };
 }

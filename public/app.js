@@ -13,6 +13,7 @@ const userEmail = document.querySelector("#user-email");
 const linksBody = document.querySelector("#links-body");
 const linksMessage = document.querySelector("#links-message");
 const googleSignIn = document.querySelector("#google-sign-in");
+const telegramSignIn = document.querySelector("#telegram-sign-in");
 const authDivider = document.querySelector("#auth-divider");
 const authMessage = document.querySelector("#auth-message");
 const telegramIntegration = document.querySelector("#telegram-integration");
@@ -70,12 +71,27 @@ async function loadAuthProviders() {
   try {
     const providers = await api("/api/auth/providers");
     googleSignIn.hidden = !providers.google;
-    authDivider.hidden = !providers.google;
+    telegramSignIn.hidden = !providers.telegram;
+    telegramSignIn.replaceChildren();
+    if (providers.telegram && providers.telegramBotUsername && providers.telegramAuthUrl) {
+      const script = document.createElement("script");
+      script.src = "https://telegram.org/js/telegram-widget.js?22";
+      script.async = true;
+      script.dataset.telegramLogin = providers.telegramBotUsername;
+      script.dataset.size = "large";
+      script.dataset.radius = "12";
+      script.dataset.userpic = "false";
+      script.dataset.authUrl = providers.telegramAuthUrl;
+      telegramSignIn.append(script);
+    }
+    authDivider.hidden = !(providers.google || providers.telegram);
     telegramConfigured = Boolean(providers.telegram);
     telegramIntegration.hidden = !(currentUser && telegramConfigured);
     if (currentUser && telegramConfigured) loadTelegramStatus();
   } catch {
     googleSignIn.hidden = true;
+    telegramSignIn.hidden = true;
+    telegramSignIn.replaceChildren();
     authDivider.hidden = true;
     telegramConfigured = false;
     telegramIntegration.hidden = true;
@@ -144,6 +160,17 @@ function showAuthenticationResult() {
 
   if (status === "google-success") {
     formMessage.textContent = "Signed in with Google.";
+  } else if (status === "telegram-success") {
+    formMessage.textContent = "Signed in with Telegram.";
+  } else if (status === "telegram-not-connected") {
+    authMessage.textContent = "This Telegram account is not connected yet. Sign in with Google or email, then select Connect Telegram.";
+    authMessage.classList.add("error");
+  } else if (status === "telegram-unavailable") {
+    authMessage.textContent = "Telegram sign-in is not configured.";
+    authMessage.classList.add("error");
+  } else if (status === "telegram-failed") {
+    authMessage.textContent = "Telegram sign-in failed. Please try again.";
+    authMessage.classList.add("error");
   } else if (status === "cancelled") {
     authMessage.textContent = "Google sign-in was cancelled.";
   } else if (status === "google-failed") {

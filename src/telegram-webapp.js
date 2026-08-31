@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { matchesInternalSecret, normalizeTelegramIdentity } from "./telegram.js";
 
@@ -62,6 +62,51 @@ export function validateTelegramWebAppInitData(initData, botToken, {
   });
 }
 
+export function validateTelegramLoginData(loginData, botToken, {
+  now = Date.now(),
+  maxAgeSeconds = 300,
+} = {}) {
+  if (!loginData || typeof loginData !== "object" || Array.isArray(loginData)) {
+    throw new Error("Telegram login data is missing");
+  }
+  if (typeof botToken !== "string" || botToken.length < 20) {
+    throw new Error("Telegram bot token is not configured");
+  }
+
+  const entries = Object.entries(loginData);
+  if (entries.length === 0 || entries.length > 16) throw new Error("Telegram login data is invalid");
+  if (entries.some(([, value]) => typeof value !== "string" || value.length > 2_048)) {
+    throw new Error("Telegram login data is invalid");
+  }
+  const receivedHash = loginData.hash;
+  const dataCheckString = entries
+    .filter(([key]) => key !== "hash")
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+  const secretKey = createHash("sha256").update(botToken).digest();
+  const expectedHash = createHmac("sha256", secretKey).update(dataCheckString).digest("hex");
+  if (!constantTimeHexEqual(receivedHash, expectedHash)) {
+    throw new Error("Telegram login data is invalid");
+  }
+
+  const authDate = Number(loginData.auth_date);
+  const nowSeconds = Math.floor(now / 1_000);
+  if (!Number.isSafeInteger(authDate) || authDate <= 0) {
+    throw new Error("Telegram login date is invalid");
+  }
+  if (authDate > nowSeconds + 30 || nowSeconds - authDate > maxAgeSeconds) {
+    throw new Error("Telegram login data has expired");
+  }
+
+  return normalizeTelegramIdentity({
+    userId: loginData.id,
+    chatId: loginData.id,
+    username: loginData.username || "",
+    firstName: loginData.first_name || "",
+  });
+}
+
 function sendJson(response, status, body) {
   const payload = JSON.stringify(body);
   response.writeHead(status, {
@@ -87,6 +132,7 @@ export function createTelegramBotServer({
   botToken,
   internalSecret,
   maxAgeSeconds,
+  loginMaxAgeSeconds = 300,
   webhookSecret,
   handleWebhookUpdate,
   logger = console,
@@ -104,6 +150,22 @@ export function createTelegramBotServer({
       try {
         const body = await readJsonBody(request);
         const identity = validateTelegramWebAppInitData(body.initData, botToken, { maxAgeSeconds });
+        return sendJson(response, 200, { identity });
+      } catch (error) {
+        return sendJson(response, 401, { error: error.message });
+      }
+    }
+
+    if (request.url === "/validate-login") {
+      if (!matchesInternalSecret(request.headers["x-telegram-bot-secret"], internalSecret)) {
+        return sendJson(response, 404, { error: "Not found" });
+      }
+
+      try {
+        const body = await readJsonBody(request);
+        const identity = validateTelegramLoginData(body, botToken, {
+          maxAgeSeconds: loginMaxAgeSeconds,
+        });
         return sendJson(response, 200, { identity });
       } catch (error) {
         return sendJson(response, 401, { error: error.message });

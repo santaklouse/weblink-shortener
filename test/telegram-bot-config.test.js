@@ -15,6 +15,7 @@ test("derives a secure HTTPS webhook configuration", () => {
     assert.match(config.webhookSecret, /^[A-Za-z0-9_-]{32,256}$/);
     assert.notEqual(config.webhookSecret, environment.TELEGRAM_INTERNAL_SECRET);
     assert.equal(config.webhookMaxConnections, 10);
+    assert.equal(config.loginAuthMaxAgeSeconds, 300);
 });
 
 test("accepts an explicit webhook URL and secret", () => {

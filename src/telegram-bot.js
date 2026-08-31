@@ -360,6 +360,7 @@ async function main() {
     botToken: config.botToken,
     internalSecret: config.internalSecret,
     maxAgeSeconds: config.webAppAuthMaxAgeSeconds,
+    loginMaxAgeSeconds: config.loginAuthMaxAgeSeconds,
     webhookSecret: config.webhookSecret,
     handleWebhookUpdate: handleUpdate,
   });

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import test from "node:test";
 import {
   createTelegramBotServer,
   createTelegramWebAppValidator,
+  validateTelegramLoginData,
   validateTelegramWebAppInitData,
 } from "../src/telegram-webapp.js";
 
@@ -33,9 +34,41 @@ function signedInitData(overrides = {}) {
   return parameters.toString();
 }
 
+function signedLoginData(overrides = {}) {
+  const values = {
+    id: "123456789",
+    first_name: "Person",
+    username: "person_name",
+    auth_date: String(overrides.authDate ?? authDate),
+    ...overrides.values,
+  };
+  const dataCheckString = Object.entries(values)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+  const secretKey = createHash("sha256").update(botToken).digest();
+  values.hash = createHmac("sha256", secretKey).update(dataCheckString).digest("hex");
+  return values;
+}
+
 test("validates signed Telegram Mini App initData and returns a private identity", () => {
   assert.deepEqual(
     validateTelegramWebAppInitData(signedInitData(), botToken, {
+      now: authDate * 1_000 + 60_000,
+      maxAgeSeconds: 300,
+    }),
+    {
+      userId: "123456789",
+      chatId: "123456789",
+      username: "person_name",
+      firstName: "Person",
+    },
+  );
+});
+
+test("validates signed Telegram Login Widget data", () => {
+  assert.deepEqual(
+    validateTelegramLoginData(signedLoginData(), botToken, {
       now: authDate * 1_000 + 60_000,
       maxAgeSeconds: 300,
     }),

@@ -11,6 +11,7 @@ A minimal Node.js URL shortener with PocketBase running behind the application.
 - Email registrations must be verified before password sign-in is allowed.
 - Email accounts can securely request and confirm password resets.
 - Users can sign in or create an account with Google OAuth 2.0.
+- Users with a connected Telegram account can sign in through the Telegram Login Widget.
 - Signed-in users can securely connect a Telegram bot with a one-time deep link.
 - The Telegram bot can create, list, edit, enable, disable, delete, and inspect owned links.
 - A Telegram Mini App provides the same link management and statistics inside Telegram.
@@ -129,6 +130,16 @@ The Telegram service uses an opt-in Compose profile and starts after its credent
 docker compose --profile telegram up -d --build setup app telegram-bot nginx
 ```
 
+## Production updates
+
+Set `NODE_ENV=production` in `.env`, keep the production checkout on `main` with no local edits, then run:
+
+```bash
+npm run deploy:production
+```
+
+The deployment script refuses to run from another branch or a dirty working tree, fast-forwards from `origin/main`, installs the locked Node.js dependencies, runs all checks, validates Compose, rebuilds the images, starts the complete Telegram-enabled stack, waits for container health checks, and verifies the Node.js health endpoint. PocketBase data remains in the named `pocketbase_data` volume. If deployment fails, the script prints the previous commit and diagnostic commands without deleting data or automatically rewriting Git history.
+
 With the local defaults:
 
 - Application: [http://localhost](http://localhost)
@@ -161,6 +172,8 @@ The setup container enables Google OAuth for the PocketBase `users` collection a
 ## Telegram bot
 
 Create the bot in Telegram by opening [@BotFather](https://t.me/BotFather), running `/newbot`, and following its prompts. Save the returned token as `TELEGRAM_BOT_TOKEN` and the bot username without `@` as `TELEGRAM_BOT_USERNAME`. Generate `TELEGRAM_INTERNAL_SECRET` with the command shown above; do not reuse the bot token or analytics secret. Set `TELEGRAM_WEBAPP_URL=https://l1n.pp.ua/telegram` and `TELEGRAM_WEBHOOK_URL=https://l1n.pp.ua/api/telegram/webhook`. `TELEGRAM_WEBHOOK_SECRET` is optional; when it is empty, the bot derives a separate webhook secret from `TELEGRAM_INTERNAL_SECRET` without exposing the internal secret.
+
+To enable website sign-in with Telegram, open [@BotFather](https://t.me/BotFather), send `/setdomain`, select the bot, and enter `l1n.pp.ua`. Telegram accounts must be connected to an existing verified Weblink Shortener account before they can be used to sign in. Telegram signs the browser callback, the private bot container verifies it with `TELEGRAM_BOT_TOKEN`, and Node.js creates the application session without exposing PocketBase or the bot token.
 
 ### BotFather configuration
 
@@ -312,6 +325,7 @@ PocketBase collection API rules are locked. The browser calls only these Node.js
 - `GET /api/auth/providers`: return enabled public sign-in choices.
 - `GET /api/auth/google/start`: start Google authentication.
 - `GET /api/auth/google-callback`: validate and complete Google authentication.
+- `GET /api/auth/telegram/callback`: validate Telegram Login Widget data through the private bot service and sign in a connected account.
 - `POST /api/auth/logout`: sign out.
 - `GET /api/auth/me`: return the current user.
 - `GET /api/links`: list the signed-in user's links.
