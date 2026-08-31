@@ -67,11 +67,15 @@ echo "Running application checks for ${target_commit}..."
 docker run --rm \
     --env npm_config_cache=/tmp/npm-cache \
     --env npm_config_userconfig=/dev/null \
-    --volume "$project_directory:/workspace:ro" \
-    --volume /workspace/node_modules \
-    --workdir /workspace \
+    --volume "$project_directory:/source:ro" \
+    --workdir /tmp/check \
     node:22-alpine \
-    sh -ec 'npm ci --ignore-scripts && npm run check'
+    sh -ec '
+        cp /source/package.json /source/package-lock.json .
+        cp -R /source/public /source/scripts /source/src /source/test .
+        npm ci --ignore-scripts
+        npm run check
+    '
 
 echo "Validating the production Compose configuration..."
 docker compose --profile telegram config --quiet
