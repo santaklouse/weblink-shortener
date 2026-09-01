@@ -8,32 +8,7 @@ services:
     environment:
       PB_SUPERUSER_EMAIL: ${PB_SUPERUSER_EMAIL:?Set PB_SUPERUSER_EMAIL in .env}
       PB_SUPERUSER_PASSWORD: ${PB_SUPERUSER_PASSWORD:?Set PB_SUPERUSER_PASSWORD in .env}
-    command:
-      - /bin/sh
-      - -ec
-      - |
-        ./pocketbase superuser upsert "$${PB_SUPERUSER_EMAIL}" "$${PB_SUPERUSER_PASSWORD}"
-        exec ./pocketbase serve --http=0.0.0.0:8090
-    volumes:
-      - pocketbase_data:/pb/pb_data
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8090/api/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 5s
-
-  setup:
-    build:
-      context: .
-    environment:
-      NODE_ENV: development
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost}
-      APP_DOMAIN: ${APP_DOMAIN:-localhost}
-      ADMIN_DASHBOARD_DOMAIN: ${ADMIN_DASHBOARD_DOMAIN:-pb.localhost}
-      POCKETBASE_URL: http://pocketbase:8090
-      POCKETBASE_SUPERUSER_EMAIL: ${PB_SUPERUSER_EMAIL:?Set PB_SUPERUSER_EMAIL in .env}
-      POCKETBASE_SUPERUSER_PASSWORD: ${PB_SUPERUSER_PASSWORD:?Set PB_SUPERUSER_PASSWORD in .env}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -45,11 +20,21 @@ services:
       SMTP_LOCAL_NAME: ${SMTP_LOCAL_NAME:-}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Weblink Shortener}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
-    command: ["node", "scripts/setup-pocketbase.js"]
-    depends_on:
-      pocketbase:
-        condition: service_healthy
-    restart: "no"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        ./pocketbase migrate up
+        ./pocketbase superuser upsert "$${PB_SUPERUSER_EMAIL}" "$${PB_SUPERUSER_PASSWORD}"
+        exec ./pocketbase serve --http=0.0.0.0:8090
+    volumes:
+      - pocketbase_data:/pb/pb_data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8090/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
 
   app:
     build:
@@ -82,8 +67,8 @@ services:
       TELEGRAM_VALIDATOR_URL: http://telegram-bot:3001
       TELEGRAM_LINK_TTL_MINUTES: ${TELEGRAM_LINK_TTL_MINUTES:-10}
     depends_on:
-      setup:
-        condition: service_completed_successfully
+      pocketbase:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 10s
@@ -158,3 +143,5 @@ services:
 
 volumes:
   pocketbase_data:
+    external: true
+    name: ${POCKETBASE_VOLUME_NAME:?Set POCKETBASE_VOLUME_NAME in .env}

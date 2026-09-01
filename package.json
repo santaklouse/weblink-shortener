@@ -11,9 +11,8 @@
     "dev": "node --watch src/server.js",
     "deploy:production": "sh scripts/deploy-production.sh",
     "start": "node src/server.js",
-    "setup:db": "node scripts/setup-pocketbase.js",
     "test": "node --test",
-    "check": "for file in src/*.js scripts/*.js public/*.js; do node --check \"$file\"; done && npm test"
+    "check": "find src scripts public -maxdepth 1 -type f -name '*.js' -exec node --check {} \\; && npm test"
   },
   "dependencies": {
     "@maxmind/geoip2-node": "^7.1.0",

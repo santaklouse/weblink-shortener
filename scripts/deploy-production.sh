@@ -32,6 +32,29 @@ if ! grep -Eq '^NODE_ENV=production$' .env; then
     exit 1
 fi
 
+pocketbase_volume_name=$(sed -n 's/^POCKETBASE_VOLUME_NAME=//p' .env | tail -n 1)
+case "$pocketbase_volume_name" in
+    ''|*[!A-Za-z0-9_.-]*|.*|-*)
+        echo "POCKETBASE_VOLUME_NAME must contain the existing PocketBase Docker volume name." >&2
+        exit 1
+        ;;
+esac
+
+if ! docker volume inspect "$pocketbase_volume_name" >/dev/null 2>&1; then
+    echo "PocketBase volume '$pocketbase_volume_name' does not exist." >&2
+    echo "Refusing to deploy against a new empty database volume." >&2
+    exit 1
+fi
+
+if ! docker run --rm \
+    --volume "$pocketbase_volume_name:/pb_data:ro" \
+    alpine:3.22 \
+    sh -ec 'test -s /pb_data/data.db'; then
+    echo "PocketBase volume '$pocketbase_volume_name' has no data.db file." >&2
+    echo "Refusing to deploy because this would start the application with an empty database." >&2
+    exit 1
+fi
+
 current_branch=$(git symbolic-ref --quiet --short HEAD || true)
 if [ "$current_branch" != "main" ]; then
     echo "Production deployment is allowed only from main; current branch: $current_branch" >&2

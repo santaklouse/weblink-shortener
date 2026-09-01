@@ -117,17 +117,17 @@ docker compose up -d --build --force-recreate app
 
 Docker Compose automatically:
 
-1. Builds PocketBase 0.39.9 and runs `./pocketbase serve --http=0.0.0.0:8090`.
+1. Builds PocketBase 0.39.9 and applies the committed migrations with `./pocketbase migrate up` before serving requests.
 2. Creates or updates the PocketBase superuser.
-3. Creates the locked `users` and `short_links` collections.
-4. Creates the locked `click_events` analytics collection.
-5. Starts the Node.js application.
-6. Starts Nginx and Cloudflare Tunnel after the health checks succeed.
+3. Starts the Node.js application.
+4. Starts Nginx and Cloudflare Tunnel after the health checks succeed.
+
+The application schema and PocketBase settings are defined in `pocketbase/pb_migrations/`. The migration checks for existing collections and only adds missing fields and indexes, so it can be applied to an existing database without recreating its records.
 
 The Telegram service uses an opt-in Compose profile and starts after its credentials are configured:
 
 ```bash
-docker compose --profile telegram up -d --build setup app telegram-bot nginx
+docker compose --profile telegram up -d --build app telegram-bot nginx
 ```
 
 ## Production updates
@@ -138,7 +138,7 @@ Set `NODE_ENV=production` in `.env`, keep the production checkout on `main` with
 npm run deploy:production
 ```
 
-The deployment script refuses to run from another branch or a dirty working tree, fast-forwards from `origin/main`, installs the locked Node.js dependencies and runs all checks in an isolated Node 22 container, validates Compose, rebuilds the images, starts the complete Telegram-enabled stack, waits for container health checks, and verifies the Node.js health endpoint. PocketBase data remains in the named `pocketbase_data` volume. If deployment fails, the script prints the previous commit and diagnostic commands without deleting data or automatically rewriting Git history.
+The deployment script refuses to run from another branch or a dirty working tree, fast-forwards from `origin/main`, installs the locked Node.js dependencies and runs all checks in an isolated Node 22 container, validates Compose, verifies that the explicitly named PocketBase volume contains `data.db`, rebuilds the images, starts the complete Telegram-enabled stack, waits for container health checks, and verifies the Node.js health endpoint. It refuses to deploy against a missing or empty database volume. If deployment fails, the script prints the previous commit and diagnostic commands without deleting data or automatically rewriting Git history.
 
 With the local defaults:
 
@@ -161,13 +161,13 @@ The scheme, hostname, port, path, and trailing slash must exactly match the publ
 
 Paste the generated client ID and client secret into the existing `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` entries in `.env`.
 
-Apply the collection configuration and restart the application:
+After changing the Google credentials, add a new PocketBase migration that updates the OAuth configuration, commit it, and deploy it with the normal production command. For a first installation, start the stack with:
 
 ```bash
-docker compose up -d --build setup app nginx
+docker compose up -d --build app nginx
 ```
 
-The setup container enables Google OAuth for the PocketBase `users` collection and maps the Google profile name to the existing `name` field. The browser starts and completes authentication only through Node.js routes; the PocketBase URL, OAuth code verifier, PocketBase auth token, and Google client secret remain server-side.
+The PocketBase migration enables Google OAuth for the `users` collection and maps the Google profile name to the existing `name` field. The browser starts and completes authentication only through Node.js routes; the PocketBase URL, OAuth code verifier, PocketBase auth token, and Google client secret remain server-side.
 
 ## Telegram bot
 
@@ -193,7 +193,7 @@ At startup the bot calls `setWebhook` with the HTTPS URL, `allowed_updates=["mes
 Start the Telegram profile:
 
 ```bash
-docker compose --profile telegram up -d --build setup app telegram-bot nginx
+docker compose --profile telegram up -d --build app telegram-bot nginx
 ```
 
 To sign in to the bot safely:
@@ -225,31 +225,31 @@ Telegram sends updates to `https://l1n.pp.ua/api/telegram/webhook`. The public N
 
 Password registrations do not create a browser session immediately. PocketBase sends a verification message, but its link always targets the public Node.js application at `PUBLIC_BASE_URL/verify-email`; the verification token is then confirmed by a server-side Node.js request to PocketBase. Unverified accounts can request a new message from the verification page.
 
-The setup container replaces every PocketBase authentication template that contains a link:
+The PocketBase migration configures every authentication template that contains a link:
 
 - account verification uses `/verify-email`;
 - password reset uses `/reset-password`;
 - email change confirmation uses `/confirm-email-change`.
 
-None of these messages use the PocketBase Dashboard domain or expose a PocketBase API URL. Run the setup service after changing `PUBLIC_BASE_URL` or either domain:
+None of these messages use the PocketBase Dashboard domain or expose a PocketBase API URL. After changing `PUBLIC_BASE_URL`, add and deploy a migration that updates these templates:
 
 ```bash
-docker compose up -d --build setup app nginx
+npm run deploy:production
 ```
 
 ## Password reset email
 
 Password reset requests are handled by Node.js and delivered by PocketBase. Configure the SMTP and sender entries already present in `.env` before using the flow in production. Use `SMTP_TLS=false` for a STARTTLS connection such as port 587, or `SMTP_TLS=true` when the SMTP provider requires an implicit TLS connection such as port 465.
 
-`PUBLIC_BASE_URL` must be the public HTTPS origin of the shortener. The setup container uses that origin for links to `/reset-password`; PocketBase adds a single-use reset token to each message.
+`PUBLIC_BASE_URL` must be the public HTTPS origin of the shortener. The PocketBase migration uses that origin for links to `/reset-password`; PocketBase adds a single-use reset token to each message.
 
-Apply the mail configuration and restart the application:
+For a first installation, start the application after configuring SMTP:
 
 ```bash
-docker compose up -d --build setup app nginx
+docker compose up -d --build app nginx
 ```
 
-You can send a password-reset test email from PocketBase Dashboard under **Settings → Mail settings**. The SMTP password is passed only to the setup container and stored by PocketBase; it is never exposed to the browser or Node.js application container.
+For a running installation, update SMTP through a new committed PocketBase migration and deploy it. You can send a password-reset test email from PocketBase Dashboard under **Settings → Mail settings**. The SMTP password is passed only to the PocketBase container and stored by PocketBase; it is never exposed to the browser or Node.js application container.
 
 Check the stack:
 
@@ -264,7 +264,13 @@ Stop the stack without deleting data:
 docker compose down
 ```
 
-PocketBase data is stored in the named Docker volume `pocketbase_data`. The command `docker compose down -v` also deletes the database and should only be used when the stored data is no longer needed.
+PocketBase data is stored in the external Docker volume named by `POCKETBASE_VOLUME_NAME`. Compose never creates or deletes this volume. For a new installation, create it once before starting the stack:
+
+```bash
+docker volume create weblink-shortener_pocketbase_data
+```
+
+For an existing installation, set `POCKETBASE_VOLUME_NAME` to the exact name of the volume that already contains `data.db`. Do not use `docker compose down -v` for this project.
 
 ## Domain and HTTPS
 
@@ -336,7 +342,7 @@ PocketBase collection API rules are locked. The browser calls only these Node.js
 - `DELETE /api/telegram/link`: disconnect Telegram from the signed-in account.
 - `GET /:slug`: redirect and increment the click counter.
 
-PocketBase superuser credentials exist only in the `app` and `setup` container environments. They are not included in browser HTML or JavaScript.
+PocketBase superuser credentials exist only in the `app` and `pocketbase` container environments. They are not included in browser HTML or JavaScript.
 
 The `/api/internal/telegram/*` routes require `TELEGRAM_INTERNAL_SECRET`, are called only from the Compose network, and always resolve link ownership from the stored Telegram binding. The bot container has no PocketBase credentials.
 
@@ -349,7 +355,7 @@ Node.js 22 or newer and a running PocketBase server are required.
 ```bash
 npm install
 cp .env.example .env
-npm run setup:db
+./pocketbase migrate up
 npm start
 ```
 
